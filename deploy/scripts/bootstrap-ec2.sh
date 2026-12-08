@@ -9,5 +9,33 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.
 sudo apt-get update
 sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 sudo usermod -aG docker ubuntu
-sudo install -d -m 0750 -o ubuntu -g ubuntu /opt/conductor
-echo 'Create /opt/conductor/.env (mode 600), production.yml, health-check.sh, and Nginx config before deployment.'
+sudo install -d -m 0750 -o root -g root /opt/conductor
+sudo tee /etc/nginx/conf.d/conductor-upstream.conf >/dev/null <<'EOF'
+upstream conductor_frontend {
+    server 127.0.0.1:3100;
+}
+EOF
+sudo tee /etc/nginx/sites-available/conductor >/dev/null <<'EOF'
+server {
+    listen 80 default_server;
+    server_name _;
+    location = /healthz {
+        proxy_pass http://conductor_frontend/api/v1/health;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+    location / {
+        proxy_pass http://conductor_frontend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+EOF
+sudo ln -sfn /etc/nginx/sites-available/conductor /etc/nginx/sites-enabled/conductor
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t
+sudo systemctl enable --now nginx
+echo "Install production.yml and a root-owned /opt/conductor/.env (chmod 600) before deployment."
