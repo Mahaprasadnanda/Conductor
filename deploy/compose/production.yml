@@ -1,0 +1,134 @@
+x-backend-environment: &backend-environment
+  ENVIRONMENT: production
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in /opt/conductor/.env}
+  REDIS_URL: ${REDIS_URL:?Set REDIS_URL in /opt/conductor/.env}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in /opt/conductor/.env}
+  JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+  ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+  CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost"]}
+  RUN_MIGRATIONS: "false"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+    volumes:
+      - conductor_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"${POSTGRES_USER}\" -d \"${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [data-net]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - conductor_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data-net]
+
+  migrate:
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE must be exported by deploy.sh}
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data-net]
+
+  backend-blue:
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE must be exported by deploy.sh}
+    restart: unless-stopped
+    environment: *backend-environment
+    ports:
+      - "127.0.0.1:8100:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; x=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)); assert x.get('status') == 'ok'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      blue-net:
+        aliases: [backend]
+      data-net: {}
+
+  frontend-blue:
+    image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE must be exported by deploy.sh}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3100:80"
+    depends_on:
+      backend-blue:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks: [blue-net]
+
+  backend-green:
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE must be exported by deploy.sh}
+    restart: unless-stopped
+    environment: *backend-environment
+    ports:
+      - "127.0.0.1:8200:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; x=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)); assert x.get('status') == 'ok'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      green-net:
+        aliases: [backend]
+      data-net: {}
+
+  frontend-green:
+    image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE must be exported by deploy.sh}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3200:80"
+    depends_on:
+      backend-green:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks: [green-net]
+
+volumes:
+  conductor_postgres:
+  conductor_redis:
+
+networks:
+  data-net:
+    internal: true
+  blue-net: {}
+  green-net: {}
