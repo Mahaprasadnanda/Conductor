@@ -8,9 +8,9 @@ if [ -n "$GRAFANA_CLOUD_REMOTE_WRITE_URL" ]; then
     alloy run /app/config.alloy > /dev/null 2>&1 &
 fi
 
-# In production blue/green, Jenkins executes migrations once via the migrate service.
+# Production blue/green deploys run migrations once via the migrate service.
 # Keep local development behavior unchanged unless RUN_MIGRATIONS=false is set.
-if [ "$RUN_MIGRATIONS:-true" = "true" ]; then
+if [ -z "$RUN_MIGRATIONS" ] || [ "$RUN_MIGRATIONS" = "true" ]; then
     echo "Running Database Migrations..."
     alembic upgrade head
 else
