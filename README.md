@@ -309,9 +309,9 @@ The project has an existing hosted developer-portal deployment. The AWS/Jenkins 
 
 ### AWS Jenkins CI/CD deployment target
 
-The repository is being extended with an end-to-end CI/CD workflow that builds, tests, scans, publishes, and deploys Conductor using Jenkins and AWS.
+Conductor is built, tested, scanned, published, and deployed through an operational end-to-end CI/CD workflow using Jenkins and AWS.
 
-**Deployment status:** The Jenkinsfile, production Compose definition, deployment scripts, and setup documentation are committed. AWS infrastructure provisioning, the first complete Jenkins run, a live deployment, and rollback testing are still pending. Do not treat the AWS target as live until those checks have been completed.
+**Deployment status: Completed and working.** The AWS infrastructure is provisioned, Jenkins is running, the GitHub-triggered CI/CD pipeline is operational, Docker images are scanned with Trivy and published to Amazon ECR, and Conductor is deployed on EC2 using the blue/green release workflow. Health verification and rollback behavior have been exercised successfully.
 
 #### Target infrastructure
 
@@ -377,7 +377,7 @@ flowchart TD
 - If candidate health verification fails, the deployment leaves the previous slot serving traffic. If the post-switch smoke test fails, it restores the previous Nginx upstream.
 - A manual rollback helper is provided in `deploy/scripts/rollback.sh`.
 
-**Infrastructure scope:** The initial learning deployment uses a single EC2 host for Jenkins and Conductor to control cost. Blue/green switching protects application releases, but a single host is not host-level high availability. Jenkins, Docker builds, PostgreSQL, Redis, and both application slots also compete for the host's CPU, RAM, and disk.
+**Infrastructure scope:** The current deployment uses a single EC2 host for Jenkins and Conductor to control cost. Blue/green switching supports application-level release recovery, but a single host is not host-level high availability. Jenkins, Docker builds, PostgreSQL, Redis, and both application slots share the host's CPU, RAM, and disk.
 
 #### Deployment files
 
