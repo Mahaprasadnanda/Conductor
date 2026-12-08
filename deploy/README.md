@@ -9,15 +9,7 @@ Jenkins tests, builds and scans Docker images, pushes immutable commit-tagged im
    - Repeat for conductor-frontend.
 2. Run sudo bash deploy/scripts/bootstrap-ec2.sh on the application EC2.
 3. Copy deploy/compose/production.yml to /opt/conductor/production.yml.
-4. Create /opt/conductor/.env, owned by root and mode 600. Example values (URL-encode special characters in the DB password):
-   - POSTGRES_USER=conductor
-   - POSTGRES_PASSWORD=replace-with-long-random-password
-   - POSTGRES_DB=conductor
-   - DATABASE_URL=postgresql+asyncpg://conductor:URL_ENCODED_PASSWORD@postgres:5432/conductor
-   - REDIS_URL=redis://redis:6379/0
-   - JWT_SECRET_KEY=replace-with-long-random-secret
-   - FRONTEND_URL=http://YOUR_EC2_HOST
-   - CORS_ORIGINS=["http://YOUR_EC2_HOST"]
+4. Copy deploy/env.production.example to /opt/conductor/.env, replace every CHANGE_ME value, URL-encode any special characters in the DB password, then set root ownership and mode 600.
 5. The first deployment targets blue; later deployments use the inactive slot. The old slot remains running for manual rollback.
 6. Bootstrap uses HTTP for initial validation. Add HTTPS before handling real user data.
 
@@ -64,6 +56,4 @@ If Jenkins and the application share one EC2, set DEPLOY_HOST to the host's priv
 - Jenkins UI: do not expose port 8080 to the whole internet; use a tunnel, VPN, or restricted ingress.
 - Never expose PostgreSQL 5432 or Redis 6379 publicly.
 
-## GitLab option
-
-GitHub is the current canonical repository and webhook source. To show GitLab in the same workflow, mirror this repository to GitLab, install the Jenkins GitLab plugin, configure a Pipeline job to check out the GitLab mirror, and enable push plus merge-request triggers. Configure GitLab's Jenkins integration/webhook to call the Jenkins project endpoint and use a webhook secret. Jenkins remains the pipeline runner; this does not add a second GitLab CI pipeline.
+The production environment template is intentionally secret-free: deploy/env.production.example.
