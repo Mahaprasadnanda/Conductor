@@ -36,28 +36,16 @@ pipeline {
                   done
                   docker exec conductor-ci-redis redis-cli ping | grep -q PONG
                 '''
-                script {
-                    try {
-                        dir('backend') {
-                            withEnv([
-                                'DATABASE_URL=sqlite+aiosqlite:///:memory:',
-                                'REDIS_URL=redis://127.0.0.1:6379/15',
-                                'JWT_SECRET_KEY=ci-only-not-for-production',
-                                'CORS_ORIGINS=["http://localhost:3000"]'
-                            ]) {
-                                sh '''
-                                  python3 -m venv .ci-venv
-                                  . .ci-venv/bin/activate
-                                  pip install --upgrade pip
-                                  pip install -r requirements.txt
-                                  pytest -q
-                                '''
-                            }
-                        }
-                    } finally {
-                        sh 'docker rm -f conductor-ci-redis >/dev/null 2>&1 || true'
-                    }
-                }
+                sh '''
+                  docker run --rm --network host \
+                    -v "$WORKSPACE/backend:/app" -w /app \
+                    -e DATABASE_URL="sqlite+aiosqlite:///:memory:" \
+                    -e REDIS_URL="redis://127.0.0.1:6379/15" \
+                    -e JWT_SECRET_KEY="ci-only-not-for-production" \
+                    -e CORS_ORIGINS='["http://localhost:3000"]' \
+                    python:3.13-slim \
+                    sh -c "pip install --no-cache-dir -r requirements.txt && pytest -q"
+                '''
             }
         }
         stage('Frontend lint and build') {
