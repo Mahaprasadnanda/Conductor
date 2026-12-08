@@ -47,3 +47,23 @@ The actual backend health endpoint is GET /api/v1/health; it returns status=ok o
 ## Optional GitLab source integration
 
 GitHub is the current canonical repository and webhook source. To show GitLab in the same workflow, create a GitLab mirror of this repository, install the Jenkins GitLab plugin, configure a Pipeline job to check out the GitLab mirror, and enable push plus merge-request triggers. Configure the GitLab project integration/webhook to call the Jenkins project endpoint and use a webhook secret. The existing Jenkins stages remain the build/test/scan/deploy implementation; this does not add a second GitLab CI pipeline.
+
+
+## Install Jenkins on Ubuntu EC2
+
+For a new controller, install Java 21 first, then Jenkins LTS using the official Jenkins apt repository. The current Jenkins Linux guide recommends at least 4 GB RAM and 50 GB disk for a small team; a tiny EC2 instance may run out of memory during Docker builds. AWS's current Free Tier is credit-based for new accounts and lasts up to six months or until credits are exhausted, so check the Billing console before treating an instance as free.
+
+After Jenkins is installed, install the required plugins and configure the credentials above. The Jenkins service account needs access to Docker on the build host; add the jenkins user to the docker group only on a dedicated learning host, then restart Jenkins. Access the Jenkins UI only through a trusted IP, VPN, or SSH tunnel.
+
+If Jenkins and the application share one EC2, set DEPLOY_HOST to the host's private address (or loopback for a local SSH setup), install the matching public key for the ubuntu user, and give the EC2 role the union of ECR push and pull permissions. For better isolation, use a separate application EC2 with its own pull-only role. In either layout, add the deployment host's verified SSH host key to the Jenkins agent known_hosts before using StrictHostKeyChecking=yes.
+
+## Security group baseline
+
+- Public web traffic: allow 80 and 443 only when the application is meant to be public.
+- SSH: allow port 22 only from your current trusted IP or a tightly scoped security group.
+- Jenkins UI: do not expose port 8080 to the whole internet; use a tunnel, VPN, or restricted ingress.
+- Never expose PostgreSQL 5432 or Redis 6379 publicly.
+
+## GitLab option
+
+GitHub is the current canonical repository and webhook source. To show GitLab in the same workflow, mirror this repository to GitLab, install the Jenkins GitLab plugin, configure a Pipeline job to check out the GitLab mirror, and enable push plus merge-request triggers. Configure GitLab's Jenkins integration/webhook to call the Jenkins project endpoint and use a webhook secret. Jenkins remains the pipeline runner; this does not add a second GitLab CI pipeline.
