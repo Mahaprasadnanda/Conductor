@@ -1,7 +1,6 @@
 #!/bin/sh
 set -e
 
-# Run Grafana Alloy in the background only if remote write URL is provided
 if [ -n "$GRAFANA_CLOUD_REMOTE_WRITE_URL" ]; then
     echo "Starting Grafana Alloy..."
     export ALLOY_DISABLE_REPORTING=true
@@ -9,8 +8,14 @@ if [ -n "$GRAFANA_CLOUD_REMOTE_WRITE_URL" ]; then
     alloy run /app/config.alloy > /dev/null 2>&1 &
 fi
 
-echo "Running Database Migrations..."
-alembic upgrade head
+# In production blue/green, Jenkins executes migrations once via the migrate service.
+# Keep local development behavior unchanged unless RUN_MIGRATIONS=false is set.
+if [ "$RUN_MIGRATIONS:-true" = "true" ]; then
+    echo "Running Database Migrations..."
+    alembic upgrade head
+else
+    echo "Skipping automatic migrations (RUN_MIGRATIONS=false)."
+fi
 
 echo "Starting Uvicorn..."
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000
