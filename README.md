@@ -1,7 +1,7 @@
 <div align="center">
   <h1>🚀 Conductor</h1>
-  <p><strong>Developer-First API Gateway & Traffic Management Platform</strong></p>
-  <p>Route, secure, control, and observe your APIs from one place.</p>
+  <p><strong>Developer-First API Gateway, Traffic Management & AWS CI/CD Project</strong></p>
+  <p>Route, secure, control, observe, build, scan, and deploy your APIs.</p>
   <p>
     <a href="https://conductor-olive.vercel.app/login">Live Developer Portal</a>
     ·
@@ -85,6 +85,8 @@ Conductor/
 ├── frontend/       # React + Vite developer portal
 ├── load-tests/     # k6 load testing scenarios
 ├── prometheus/     # Local Prometheus configuration
+├── deploy/         # AWS production Compose, Nginx, and deployment scripts
+├── Jenkinsfile     # Jenkins CI/CD pipeline
 ├── docker-compose.yml
 └── README.md
 ```
@@ -299,33 +301,112 @@ The dashboard can be used for signals such as:
 
 ---
 
-## ☁️ Production Deployment
+## ☁️ Deployment environments
 
-The deployed architecture uses:
+### Existing hosted application
 
-- **Frontend:** Vercel
-- **Backend:** Render
-- **Metrics:** Grafana Cloud + Grafana Alloy
-- **Database:** PostgreSQL-compatible production database
-- **Cache / rate limiting:** Redis-compatible production service
+The project has an existing hosted developer-portal deployment. The AWS/Jenkins environment described below is a separate DevOps implementation target; it does not replace or claim ownership of the existing hosted services.
 
-### Frontend deployment
+### AWS Jenkins CI/CD deployment target
 
-1. Connect the repository to Vercel.
-2. Set the frontend directory as the project root.
-3. Use the Vite framework preset/build configuration used by the repository.
-4. Configure the frontend API base URL environment variable to point to the deployed backend.
-5. Deploy.
+The repository is being extended with an end-to-end CI/CD workflow that builds, tests, scans, publishes, and deploys Conductor using Jenkins and AWS.
 
-### Backend deployment
+**Deployment status:** The Jenkinsfile, production Compose definition, deployment scripts, and setup documentation are committed. AWS infrastructure provisioning, the first complete Jenkins run, a live deployment, and rollback testing are still pending. Do not treat the AWS target as live until those checks have been completed.
 
-1. Connect the repository to Render.
-2. Deploy the `backend` Dockerfile.
-3. Configure production database, Redis, JWT, CORS, and Grafana environment variables in Render.
-4. Keep secrets in the platform's environment settings; never commit them to Git.
-5. Deploy and verify `/docs`, `/metrics`, authentication, gateway routing, and database connectivity.
+#### Target infrastructure
 
-> Exact provider settings can change over time. Use the provider dashboards and the repository's current Docker configuration when deploying.
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Source control | GitHub | Stores Conductor and triggers builds on push |
+| CI/CD | Jenkins LTS on Ubuntu EC2 | Orchestrates validation, image publishing, and deployment |
+| Backend | FastAPI / Python 3.13 | API and gateway service |
+| Frontend | React / Vite / TypeScript | Developer portal |
+| Containerization | Docker | Builds backend and frontend images |
+| Quality checks | Pytest, Oxlint, Vite build | Tests backend and validates frontend |
+| Image security | Trivy | Fails the pipeline on configured HIGH/CRITICAL findings |
+| Registry | Amazon ECR | Stores immutable, commit-tagged application images |
+| Runtime | EC2 + Docker Compose | Runs Conductor and its supporting services |
+| Traffic switching | Nginx | Routes requests to the active blue or green frontend slot |
+| Data services | PostgreSQL and Redis | Shared persistent database and cache/rate-limit service |
+| Notifications | Slack incoming webhook | Sends build success/failure notifications |
+
+#### CI/CD flow
+
+```mermaid
+flowchart TD
+    A[Developer pushes to GitHub] --> B[Jenkins webhook]
+    B --> C[Checkout source]
+    C --> D[Backend pytest]
+    D --> E[Frontend npm ci, Oxlint and Vite build]
+    E --> F[Build backend and frontend Docker images]
+    F --> G[Trivy image scan]
+    G --> H[Push immutable commit-tagged images to ECR]
+    H --> I{Branch is main?}
+    I -- No --> J[Validation pipeline complete]
+    I -- Yes --> K[Deploy inactive blue/green slot on EC2]
+    K --> L[Run one-off Alembic migration]
+    L --> M[Start candidate containers]
+    M --> N[Backend, database, Redis and frontend health checks]
+    N --> O{Healthy?}
+    O -- Yes --> P[Nginx switches traffic]
+    O -- No --> Q[Keep previous slot active / restore previous route]
+    P --> R[Slack success notification]
+    Q --> S[Slack failure notification]
+```
+
+#### Pipeline stages
+
+| Stage | What happens |
+|---|---|
+| Checkout | Jenkins checks out the Git commit and derives an image tag from its short SHA |
+| Backend tests | Pytest runs against SQLite and a temporary Redis service |
+| Frontend validation | `npm ci`, `npm run lint`, and `npm run build` execute |
+| Docker build | Creates separate `conductor-backend` and `conductor-frontend` images |
+| Trivy scan | Blocks the pipeline when the configured HIGH/CRITICAL vulnerability gate fails |
+| ECR push | Pushes immutable images tagged with the commit SHA |
+| Deployment | Only the `main` branch deploys to the inactive slot |
+| Notification | Sends success/failure information to the configured Slack webhook |
+
+#### Blue/green deployment design
+
+- The production Compose file defines blue and green backend/frontend slots.
+- PostgreSQL and Redis are shared services with persistent Docker volumes; their ports are not published publicly.
+- The candidate slot is started and checked before Nginx traffic is switched.
+- The backend health endpoint is `GET /api/v1/health`. It reports healthy only when PostgreSQL and Redis are reachable.
+- The deployment script runs Alembic migrations once through a one-off migration service before starting the candidate. Database changes must remain backward-compatible with the currently active release.
+- If candidate health verification fails, the deployment leaves the previous slot serving traffic. If the post-switch smoke test fails, it restores the previous Nginx upstream.
+- A manual rollback helper is provided in `deploy/scripts/rollback.sh`.
+
+**Infrastructure scope:** The initial learning deployment uses a single EC2 host for Jenkins and Conductor to control cost. Blue/green switching protects application releases, but a single host is not host-level high availability. Jenkins, Docker builds, PostgreSQL, Redis, and both application slots also compete for the host's CPU, RAM, and disk.
+
+#### Deployment files
+
+```text
+Conductor/
+├── Jenkinsfile
+├── deploy/
+│   ├── compose/production.yml
+│   ├── env.production.example
+│   ├── nginx/conductor.conf
+│   ├── scripts/
+│   │   ├── bootstrap-ec2.sh
+│   │   ├── deploy.sh
+│   │   ├── health-check.sh
+│   │   ├── rollback.sh
+│   │   └── cleanup.sh
+│   └── README.md
+└── docs/CICD.md
+```
+
+#### Setup guide
+
+See the [CI/CD deployment guide](deploy/README.md) for the EC2 setup, IAM role, ECR repositories, Jenkins installation, credentials, GitHub webhook, production environment variables, and deployment steps.
+
+See [Jenkinsfile](Jenkinsfile), [production Compose](deploy/compose/production.yml), and [CI/CD notes](docs/CICD.md) for the implementation.
+
+#### GitLab extension
+
+GitHub is the current canonical source and webhook provider. GitLab is an optional extension: mirror the repository to GitLab and configure the Jenkins GitLab integration to trigger the same pipeline. A separate GitLab CI pipeline is not currently part of this implementation.
 
 ---
 
@@ -384,19 +465,3 @@ See the repository for the current license information.
 <div align="center">
   <p>Built with ❤️ for developers.</p>
 </div>
-
-
-## CI/CD & DevOps Deployment
-
-The repository includes a Jenkins pipeline and AWS deployment scaffolding:
-
-- Backend pytest and frontend Oxlint/Vite build checks.
-- Docker image builds for the FastAPI backend and React frontend.
-- Trivy HIGH/CRITICAL vulnerability gate.
-- Immutable, commit-tagged Docker images pushed to Amazon ECR.
-- Blue/green EC2 deployment with Nginx traffic switching and health-check rollback.
-- Slack build notifications.
-
-See [Jenkins CI/CD deployment guide](deploy/README.md), [production Docker Compose](deploy/compose/production.yml), and [pipeline documentation](docs/CICD.md).
-
-The Jenkins pipeline currently uses GitHub push webhooks. To demonstrate GitLab integration as well, mirror this repository to GitLab and configure the Jenkins GitLab plugin to trigger the same pipeline on GitLab push and merge-request events. This is an optional source-control integration; Jenkins remains the pipeline runner.
