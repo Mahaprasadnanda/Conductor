@@ -42,3 +42,8 @@ Do not store AWS access keys in Jenkins or EC2. Restrict SSH and Jenkins adminis
 ## Health checks and migrations
 
 The actual backend health endpoint is GET /api/v1/health; it returns status=ok only when PostgreSQL and Redis are both reachable. Backend slots set RUN_MIGRATIONS=false; Jenkins executes migrations once through the one-off migrate service before starting the candidate. Use backward-compatible expand/contract DB migrations so the active release remains compatible during rollout.
+
+
+## Optional GitLab source integration
+
+GitHub is the current canonical repository and webhook source. To show GitLab in the same workflow, create a GitLab mirror of this repository, install the Jenkins GitLab plugin, configure a Pipeline job to check out the GitLab mirror, and enable push plus merge-request triggers. Configure the GitLab project integration/webhook to call the Jenkins project endpoint and use a webhook secret. The existing Jenkins stages remain the build/test/scan/deploy implementation; this does not add a second GitLab CI pipeline.
