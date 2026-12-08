@@ -384,3 +384,19 @@ See the repository for the current license information.
 <div align="center">
   <p>Built with ❤️ for developers.</p>
 </div>
+
+
+## CI/CD & DevOps Deployment
+
+The repository includes a Jenkins pipeline and AWS deployment scaffolding:
+
+- Backend pytest and frontend Oxlint/Vite build checks.
+- Docker image builds for the FastAPI backend and React frontend.
+- Trivy HIGH/CRITICAL vulnerability gate.
+- Immutable, commit-tagged Docker images pushed to Amazon ECR.
+- Blue/green EC2 deployment with Nginx traffic switching and health-check rollback.
+- Slack build notifications.
+
+See [Jenkins CI/CD deployment guide](deploy/README.md), [production Docker Compose](deploy/compose/production.yml), and [pipeline documentation](docs/CICD.md).
+
+The Jenkins pipeline currently uses GitHub push webhooks. To demonstrate GitLab integration as well, mirror this repository to GitLab and configure the Jenkins GitLab plugin to trigger the same pipeline on GitLab push and merge-request events. This is an optional source-control integration; Jenkins remains the pipeline runner.
